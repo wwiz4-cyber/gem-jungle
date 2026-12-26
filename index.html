@@ -2690,6 +2690,39 @@ function cheer(name, backup) {
   if (!save.snd) return;
   new Audio('sounds/' + name + '.mp3').play().catch(() => backup && backup());
 }
+/* --- update button: appears after any change on GitHub --- */
+const REPO = 'https://api.github.com/repos/wwiz4-cyber/gem-jungle/';
+const upd = document.createElement('button');
+upd.textContent = '⬇️ Update game';
+upd.style.cssText = 'position:fixed;top:12px;left:50%;translate:-50% 0;z-index:2000;display:none';
+document.body.append(upd);
+let latest;
+async function checkUpdate() {
+  if (location.hostname != 'wwiz4-cyber.github.io') return;
+  try {
+    const r = await fetch(REPO + 'commits/main', { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (Date.now() - new Date(j.commit.committer.date) < 120000) return; // give GitHub time to publish
+    latest = j.sha;
+    const mine = localStorage.getItem('gameVersion');
+    if (!mine) localStorage.setItem('gameVersion', latest);
+    else if (mine != latest) upd.style.display = 'block';
+  } catch (e) {} // no internet: try again later
+}
+upd.onclick = async () => {
+  upd.textContent = 'Updating...';
+  try {
+    await fetch(location.pathname, { cache: 'reload' });
+    const files = await (await fetch(REPO + 'contents/sounds')).json();
+    await Promise.all(files.map(f => fetch(SETTINGS.sounds + f.name, { cache: 'reload' })));
+    localStorage.setItem('gameVersion', latest);
+  } catch (e) {}
+  location.replace(location.pathname + '?v=' + latest);
+};
+checkUpdate();
+setInterval(checkUpdate, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 </script>
 </body>
 
