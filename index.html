@@ -658,7 +658,6 @@
       g.setTransform(d, 0, 0, d, 0, 0)
     }
     addEventListener('resize', resize);
-        ['panel', 'tools'].forEach(id => new ResizeObserver(resize).observe(document.getElementById(id)));
     resize();
 
     /* ========== BOARD AND MATCHING ========== */
@@ -875,9 +874,6 @@
       const pts = set.size * 10 * combo;
       score += pts;
       const i = [...set][set.size >> 1];
-      say('+' + pts, (i % N + .5) * C, ((i / N | 0) + .5) * C);
-      if (combo > 1) say(['Ooh ooh!', 'Cheeky!', 'Bananas!', 'Go, Spanner!', 'Top banana!'][Math.min(combo - 2, 4)], S / 2, S / 2, 1);
-            cheer('combo' + Math.min(combo, 6));
       chime(combo);
       hud();
       await sleep(190);
@@ -1007,7 +1003,6 @@
           }
         }
         shake = 14;
-        sfx(200, .8, 'triangle', .2, 0, 2000);
         await clear(set, new Map, 2, 45, star == x ? a : b);
         await resolve([])
       } else if (runs().length) {
@@ -2383,8 +2378,6 @@ crate = (w, e, T, i) => {
   if (e.hp > 1) for (let k = 0; k < e.hp; k++) disc((k - (e.hp - 1) / 2) * a * .34, a * .76, a * .1, '#fff');
   g.restore();
 };
-
-/* --- rainbow: lines reach gem by gem, build up, then BANG --- */
 let links = [], sparks = [];
 function fireworks(x, y, count) {
   for (let k = 0; k < count; k++) {
@@ -2396,22 +2389,33 @@ const middle = i => [(i % 8 + .5) * C, ((i / 8 | 0) + .5) * C];
 clear = async function (set, spawns, combo, slow, from = 35) {
   if (slow) {
     clearTimeout(boomTimer);
-    const list = [...set], step = list.length > 30 ? 4 : 1, [ox, oy] = middle(from);
-    for (let k = 0; k < list.length; k += step) {
+
+    const clipSec = clips['rainbow']?.duration || local['rainbow']?.duration || 3.0;
+    const boomAtMs = Math.round(clipSec * 1000 * 0.5);
+
+    const list = [...set], [ox, oy] = middle(from);
+    const perGemMs = Math.max(12, Math.floor((boomAtMs - 50) / Math.max(1, list.length)));
+
+    for (let k = 0; k < list.length; k++) {
       const power = k / list.length;
-      list.slice(k, k + step).forEach(i => { const [x, y] = middle(i); links.push({ ox, oy, x, y, born: performance.now() }); });
-      if (save.snd) tone(400 * 2 ** (power * 2), .18, 'sine', .15 + power * .2);
-      quake(5 + power * 22, 120);
-      await sleep(Math.round(130 - power * 90));
+      const [x, y] = middle(list[k]);
+      links.push({ ox, oy, x, y, born: performance.now() });
+            if (k % Math.ceil(list.length / 15) == 0) cue('zappath');
+      quake(4 + power * 20, 100);
+      await sleep(perGemMs);
     }
-    quake(24, 350); await sleep(300);
+
+    const remaining = Math.max(0, boomAtMs - list.length * perGemMs);
+    if (remaining > 0) await sleep(remaining);
+
     links = [];
-    playBefore('rainbow'); quake(46, 800); ring(ox, oy); ring(S / 2, C * H / 2);
+    quake(46, 800); ring(ox, oy); ring(S / 2, C * H / 2);
     fireworks(ox, oy, 90);
-    list.filter((_, k) => k % (step * 2) == 0).forEach(i => fireworks(...middle(i), 12));
+    list.filter((_, k) => k % (list.length > 30 ? 4 : 1) == 0).forEach(i => fireworks(...middle(i), 12));
   }
   return clearBefore(set, spawns, combo, 0, from);
 };
+
 function drawShow() {
   const now = performance.now(), heat = Math.min(1, links.length / 14);
   g.save(); g.lineCap = g.lineJoin = 'round'; g.globalCompositeOperation = 'lighter';
@@ -2723,6 +2727,505 @@ upd.onclick = async () => {
 checkUpdate();
 setInterval(checkUpdate, 120000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+
+/* ========== UPGRADE PACK 7: your sounds, countdown, clocks, faster play ========== */
+
+/* Put files in the "sounds" folder using these names (.ogg or .mp3) */
+const SLOTS = ['good', 'excellent', 'awesome', 'spectacular', 'unbelievable', 'extraordinary', 'blazing', 'flame', 'welcome', 'getready', 'go', 'thirty', 'timeup', 'complete', 'nomoves',
+  'badmove', 'swap', 'double', 'match1', 'match2', 'match3', 'match4', 'match5', 'match6', 'match7', 'match8', 'match9',
+  'bomb_appear', 'bomb', 'lightning', 'zappath', 'rainbow_appear', 'rainbow', 'spanner', 'time_appear', 'time5', 'time10'];
+const bank = {};
+if (typeof Audio != 'undefined') SLOTS.forEach(n => {
+  const paths = ['sounds/' + n + '.ogg', 'sounds/' + n + '.mp3', SETTINGS.sounds + n + '.ogg', SETTINGS.sounds + n + '.mp3'];
+  const load = k => {
+    if (k >= paths.length) return;
+    const a = new Audio(); a.preload = 'auto';
+    a.oncanplaythrough = () => bank[n] = a;
+    a.onerror = () => load(k + 1);
+    a.src = paths[k];
+  };
+  load(0);
+});
+const cue = n => {
+  if (!save.snd || !bank[n]) return false;
+  const a = bank[n].cloneNode(); a.play().catch(() => {}); return true;
+};
+
+/* specials */
+const playOld = play;
+play = n => {
+  if (!cue(n)) playOld(n);
+  if (n == 'lightning') setTimeout(() => cue('zappath'), 250);
+};
+
+/* match sounds, double match and announcer voice */
+let best = 0, doubled = false;
+const chimeOld = chime;
+chime = c => {
+  best = Math.max(best, c);
+  if (doubled) cue('double');
+  if (!cue('match' + Math.min(9, c))) chimeOld(c);
+};
+const resolveOld = resolve;
+resolve = async moved => {
+  await resolveOld(moved);
+  const voice = ['good', 'excellent', 'awesome', 'spectacular', 'unbelievable', 'extraordinary'][Math.min(best, 7) - 2];
+  if (voice) cue(voice);
+  best = 0;
+};
+const clearOld = clear;
+clear = async (set, spawns, combo, slow, from) => {
+  doubled = runs().length > 1;
+  for (const [, o] of spawns) {
+    if (o.s == 3) cue('bomb_appear');
+    if (o.s == 4) cue('rainbow_appear');
+  }
+  for (const i of set) {
+    const e = at(i);
+    if (e.clock && timed()) { G.time += e.clock; cue('time' + e.clock); say('+' + e.clock + ' seconds', S / 2, S / 3, 1); e.clock = 0; }
+  }
+  return clearOld(set, spawns, combo, slow, from);
+};
+
+/* swapping: bad move, blazing speed, and one move can be lined up while the board is still falling */
+let streak = 0, lastHit = 0, queued = null, moving = false, press = null;
+const moveOld = move;
+move = async (a, b) => {
+  if (busy) return;
+  const before = moves, level = save.level;
+  moving = true; cue('swap');
+  await moveOld(a, b);
+  moving = false;
+  if (moves == before && level == save.level) { cue('badmove'); streak = 0; }
+  else {
+    streak = Date.now() - lastHit < 5000 ? streak + 1 : 1; lastHit = Date.now();
+    if (streak >= 3) { cue('blazing'); cue('flame'); streak = 0; }
+  }
+  const nextMove = queued; queued = null;
+  if (nextMove && !busy) move(...nextMove);
+};
+cv.addEventListener('pointerdown', e => { press = moving ? cell(e) : null; });
+cv.addEventListener('pointerup', e => {
+  if (!press || !moving) return;
+  const p = cell(e), dx = p.x - press.x, dy = p.y - press.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < C * .4) return;
+  const j = press.i + (Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 8 * Math.sign(dy));
+  if (j >= 0 && j < TOT && next(press.i, j)) queued = [press.i, j];
+});
+
+/* level end voices */
+const winOld = win;
+win = () => { queued = null; cue('complete'); winOld(); };
+const finishOld = finish;
+finish = async () => {
+  if (ratio() < 1) {
+    if (timed() && G.time <= 0) { queued = null; cue('timeup'); }
+    else if (!timed() && moves <= 0) { queued = null; cue('nomoves'); }
+  }
+  return finishOld();
+};
+
+/* 3, 2, 1, GO */
+let warned = false, nextClock = 8, welcomePending = true;
+const startOld = start;
+start = async function () {
+  queued = null; streak = 0;
+  await startOld();
+  busy = true; warned = false; nextClock = timed() ? G.time - 8 : 0;
+  if (welcomePending) { welcomePending = false; if (cue('welcome')) await sleep(1300); }
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;font:700 6rem Fredoka,system-ui;text-shadow:0 0 30px #a0f,0 6px 0 #000a';
+  document.body.append(d);
+  cue('getready');
+  for (const n of ['3', '2', '1']) { d.textContent = n; tone(500, .15, 'sine', .2); await sleep(650); }
+  d.textContent = 'GO!'; cue('go'); await sleep(500);
+  d.remove(); busy = false;
+};
+
+/* clock gems and the 30 second warning (timed levels only) */
+const frameOld = frame;
+frame = ms => {
+  frameOld(ms);
+  if (!timed()) return;
+  if (!warned && !busy && G.time <= 30 && G.time > 0) { warned = true; cue('thirty'); }
+  if (!busy && G.time < nextClock && G.time > 10) {
+    nextClock = G.time - 14;
+    const plain = grid.flat().filter(e => e && e.t >= 0 && !e.s && !e.ice && !e.clock);
+    if (plain.length) { plain[rnd(plain.length)].clock = Math.random() < .3 ? 10 : 5; cue('time_appear'); }
+  }
+  g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const e of grid.flat()) {
+    if (!e || !e.clock || e.dying) continue;
+    const x = (e.x + .5) * C, y = (e.y + .5) * C;
+    disc(x, y, C * .28, '#0b1030dd');
+    g.strokeStyle = '#3df2ff'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, C * .28, -1.57, -1.57 + (ms / 1000 % 1) * 6.28); g.stroke();
+    g.fillStyle = '#fff'; g.font = `700 ${C * .3}px Fredoka,system-ui`; g.fillText('+' + e.clock, x, y);
+  }
+  g.restore();
+};
+/* switch off all the old computer-made sounds */
+tone = () => {};
+noise = () => {};
+
+/* ========== UPGRADE PACK 8 ========== */
+
+/* --- sound volumes: 0 is silent, 1 is full --- */
+const VOLUME = { bomb: .25, lightning: .25, zappath: .25, voice: .55, other: 1 };
+const VOICES = ['good', 'excellent', 'awesome', 'spectacular', 'unbelievable', 'extraordinary', 'blazing', 'welcome', 'getready', 'go', 'thirty', 'timeup', 'complete', 'nomoves'];
+if (typeof HTMLMediaElement != 'undefined') {
+  const realPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    const name = this.src.split('/').pop().split('.')[0];
+    this.volume = VOLUME[name] ?? (VOICES.includes(name) ? VOLUME.voice : VOLUME.other);
+    return realPlay.call(this);
+  };
+}
+
+/* --- slower lightning: the shape changes a few times a second, not every frame --- */
+const boltNow = bolt;
+let strand = 0;
+bolt = (...a) => {
+  const real = Math.random;
+  let seed = (Math.floor(performance.now() / 160) * 7919 + (strand++ % 3) * 104729 + (a[0] | 0) * 31 + (a[1] | 0)) % 233280;
+  Math.random = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  try { boltNow(...a); } finally { Math.random = real; }
+};
+
+/* --- no animated backdrop --- */
+if (typeof back != 'undefined') back.remove();
+try { scene = () => {}; } catch (e) {}
+
+/* --- one theme for every 5 levels --- */
+const T8 = [
+  { name: 'Banana Jungle', sky: '#04140b', board: ['#174027', '#102f1c'], glow: '#7dff6a' },
+  { name: 'Coconut Beach', sky: '#03141f', board: ['#13536b', '#0d4056'], glow: '#5ff5ff' },
+  { name: 'Volcano', sky: '#120302', board: ['#3a1009', '#240905'], glow: '#ff6a00' },
+  { name: 'Frozen Lake', sky: '#0b2038', board: ['#6ba3cf', '#578cb8'], glow: '#e8fbff' },
+  { name: 'Moon Base', sky: '#05050d', board: ['#34384c', '#262a3b'], glow: '#b9c4ff' },
+  { name: 'Monkey Town', sky: '#160b22', board: ['#4a2458', '#371942'], glow: '#ffb347' },
+  { name: 'Treasure Vault', sky: '#040a1c', board: ['#172a55', '#101f40'], glow: '#35e0ff' },
+  { name: 'Palm Oasis', sky: '#170d02', board: ['#6b4a1c', '#533812'], glow: '#ffd873' },
+  { name: 'Snowfield', sky: '#10202e', board: ['#8aaac4', '#7595b0'], glow: '#ffffff' },
+  { name: 'Midnight Sky', sky: '#07031c', board: ['#2a1a55', '#1d1140'], glow: '#ff9df5' }
+];
+const theme = () => T8[((save.level - 1) / 5 | 0) % 10];
+scenery = L => { const th = T8[((L - 1) / 5 | 0) % 10]; document.body.style.background = th.sky; return th.name; };
+tile = i => {
+  g.fillStyle = theme().board[(i % 8 + (i / 8 | 0)) & 1];
+  g.fillRect(i % 8 * C, (i / 8 | 0) * C, C + .5, C + .5);
+  return 'transparent';
+};
+
+/* --- the special level that comes every 5th level --- */
+const SPECIAL = [
+  { icon: '🍌', title: 'Banana Catch', type: 'nana', how: 'Match gems right next to a banana to catch it.' },
+  { icon: '🥥', title: 'Coconut Shake', type: 'nana', how: 'Match beside a coconut to crack it open.' },
+  { icon: '☄️', title: 'Meteor Strike', type: 'box', how: 'Smash every meteorite by matching beside it.' },
+  { icon: '🧊', title: 'Ice Break', type: 'ice', how: 'Match the frozen gems to break the ice.' },
+  { icon: '🧑‍🚀', title: 'Astronaut Rescue', type: 'nana', how: 'Match beside each astronaut to rescue them.' },
+  { icon: '🐵', title: 'Monkey Party', type: 'nana', how: 'Match beside each monkey to join the party.' },
+  { icon: '🔒', title: 'Break the Safes', type: 'vault', how: 'Only lightning, bombs and power-ups open the safes.' },
+  { icon: '🌴', title: 'Palm Picking', type: 'nana', how: 'Match beside each palm tree to collect it.' },
+  { icon: '☃️', title: 'Snow Rescue', type: 'ice', how: 'Match the snowed-in gems to free them.' },
+  { icon: '⏱', title: 'Beat the Clock', type: 'time', how: 'Unlimited moves. Reach the score before time runs out.' }
+];
+const special = () => G.sp >= 0 ? SPECIAL[G.sp] : null;
+
+/* --- each collectible moves in its own way --- */
+const textNow = g.fillText.bind(g);
+g.fillText = (str, x, y) => {
+  const sp = special();
+  if (str != '🍌' || !sp || sp.icon == '🍌') return textNow(str, x, y);
+  const t = performance.now() / 1000, n = G.sp;
+  g.save();
+  if (n == 1) { g.translate(Math.sin(t * 3) * 4, 0); g.rotate(Math.sin(t * 3) * .5); }
+  if (n == 4) { g.translate(Math.sin(t * 1.3) * 3, Math.sin(t * 2) * 5); g.rotate(Math.sin(t) * .35); }
+  if (n == 5) g.translate(0, -Math.abs(Math.sin(t * 4)) * 7);
+  if (n == 7) g.rotate(Math.sin(t * 2) * .18);
+  textNow(sp.icon, x, y);
+  g.restore();
+};
+
+/* --- meteorites, safes, ice and snow --- */
+crate = (w, e, T, i) => {
+  const a = w * .44;
+  g.save();
+  if (e.vault) {
+    if ((T + i * .7) % 3 < .4) g.translate(Math.sin(T * 60) * 2, 0);
+    const f = g.createLinearGradient(-a, -a, a, a); f.addColorStop(0, '#8894b8'); f.addColorStop(1, '#141c38');
+    g.fillStyle = f; g.fillRect(-a, -a, a * 2, a * 2);
+    g.strokeStyle = '#c9d3ee'; g.lineWidth = 2;
+    for (const d of [-1, 1]) for (let k = -3; k <= 3; k++) { g.beginPath(); g.ellipse(k * a * .27, d * k * a * .27 + Math.sin(T * 5 + k) * 1.2, a * .2, a * .1, d * .785, 0, 7); g.stroke(); }
+    disc(0, 0, a * .36, '#ffc93c'); disc(0, -a * .04, a * .1, '#3a2600'); g.fillStyle = '#3a2600'; g.fillRect(-a * .05, 0, a * .1, a * .2);
+  } else {
+    g.rotate(Math.sin(T * 2 + i) * .08);
+    g.beginPath(); [[-.5, -1], [.4, -.9], [1, -.35], [.85, .6], [.2, 1], [-.7, .8], [-1, 0], [-.85, -.6]].forEach(p => g.lineTo(p[0] * a, p[1] * a)); g.closePath();
+    g.fillStyle = '#4a302a'; g.fill();
+    g.strokeStyle = '#ff7a00'; g.lineWidth = 2 + Math.sin(T * 4 + i); g.shadowColor = '#ff5a00'; g.shadowBlur = 12; g.stroke();
+    g.beginPath(); [[-.8, -.1], [-.2, .1], [.1, -.5], [.6, -.6]].forEach(p => g.lineTo(p[0] * a, p[1] * a)); g.moveTo(-a * .2, a * .1); g.lineTo(a * .3, a * .65); g.stroke();
+    disc(a * .35, a * .1, a * .14, '#2a1a16');
+    disc(Math.sin(i) * a * .5, -a - ((T + i * .3) % 1) * a * .5, a * .08, '#ffb000');
+    if (e.hp > 1) disc(a * .65, a * .65, a * .16, '#fff');
+  }
+  g.restore();
+};
+ice = w => {
+  const t = performance.now() / 1000, a = w * .46, snow = G.sp == 8;
+  g.save();
+  g.fillStyle = snow ? '#ffffff55' : '#bfefff66'; g.fillRect(-a, -a, a * 2, a * 2);
+  g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.strokeRect(-a, -a, a * 2, a * 2);
+  if (snow) {
+    for (let k = -2; k <= 2; k++) disc(k * a * .42, -a * .82, a * .28, '#fff');
+    for (let k = 0; k < 4; k++) disc(Math.sin(k * 9 + t) * a * .8, -a + ((t * .4 + k * .27) % 1) * a * 2, a * .08, '#fff');
+  } else {
+    const s = ((t * .7) % 2.4 - 1.2) * a;
+    g.beginPath(); g.moveTo(-a, -a * .2); g.lineTo(-a * .2, -a); g.moveTo(a, a * .3); g.lineTo(a * .3, a); g.stroke();
+    g.fillStyle = '#ffffff77'; g.beginPath(); g.moveTo(s, -a); g.lineTo(s + a * .25, -a); g.lineTo(s - a * .25, a); g.lineTo(s - a * .5, a); g.fill();
+  }
+  g.restore();
+};
+
+/* --- level card in the middle of the board --- */
+var levelCard = (sp, name) => new Promise(done => {
+  const r = cv.getBoundingClientRect(), d = document.createElement('div');
+  d.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:6;display:flex;align-items:center;justify-content:center;background:#000a;border-radius:20px;padding:20px;text-align:center`;
+  d.innerHTML = `<div style="display:grid;gap:14px;justify-items:center;background:#150c33;border:2px solid ${theme().glow};box-shadow:0 0 30px ${theme().glow};border-radius:24px;padding:24px;width:100%"><div style="font-size:4rem">${sp.icon}</div><h2 style="font-size:2rem">${sp.title}</h2><p style="font-size:1.15rem">${sp.how}</p><p>${name}, level ${save.level}</p><button style="font-size:1.5rem;padding:14px 40px">OK, start</button></div>`;
+  document.body.append(d);
+  d.querySelector('button').onclick = () => { audio(); d.remove(); done(); };
+});
+
+/* --- new level builder: 4 score levels, then a special one --- */
+start = async function () {
+  busy = true; queued = null; streak = 0; armed = null; parts = []; texts = [];
+  const L = save.level, name = scenery(L);
+  const old = save.now && save.now.L == L && save.now.G.v == 8 && save.now;
+  if (old) {
+    ({ grid, score, moves, G, kinds } = old);
+    for (const e of grid.flat()) { e.dying = 0; e.v = 0; }
+  } else {
+    const easy = Math.min(save.fails || 0, 3), sp = L % 5 == 0 ? (L / 5 - 1) % 10 : -1;
+    const type = sp < 0 ? 'score' : SPECIAL[sp].type;
+    kinds = L < 3 ? 5 : L < 20 ? 6 : 7; score = 0; moves = 26 + easy * 3;
+    G = { v: 8, sp, col: -9, got: 0, type: type == 'vault' ? 'box' : type == 'time' ? 'score' : type, need: Math.min(1000 + L * 90, 5500) };
+    if (type == 'vault') G.vault = 1;
+    if (type == 'time') { G.time = 90 + easy * 15; moves = 99; }
+    if (type == 'nana') G.need = 6 + (L / 10 | 0);
+    const spots = [...Array(TOT).keys()].slice(32).sort(() => Math.random() - .5);
+    let tries = 0;
+    do {
+      fresh();
+      if (type == 'box') spots.slice(0, 12).forEach(i => { at(i).t = -2; at(i).hp = L > 30 ? 2 : 1; });
+      if (type == 'vault') spots.slice(0, 5).forEach(i => Object.assign(at(i), { t: -2, hp: 1, vault: 1 }));
+      if (type == 'ice') spots.slice(0, 14).forEach(i => at(i).ice = 1);
+      if (type == 'nana') spots.slice(0, 3).forEach(i => at(i).t = -3);
+    } while (!findMove() && ++tries < 50);
+    if (type == 'box' || type == 'vault' || type == 'ice') G.need = left();
+    if (G.vault) save.inv[0] = Math.max(save.inv[0], G.need);
+  }
+  hud(); await settle();
+  if (special()) await levelCard(special(), name);
+  await tip('p0', '🔧 Spanner', 'Tap the spanner, then tap any square to smash it.');
+  if (L >= 4) await tip('p1', '💣 Bomb', 'Tap it, then tap a square to blow up the squares around it.');
+  if (L >= 6) await tip('p3', '⚡ Lightning', 'Tap it, then tap a square to strike its row and column.');
+  if (L >= 8) await tip('p2', '🌈 Rainbow storm', 'Tap once and the whole board bursts.');
+  warned = false; nextClock = timed() ? G.time - 8 : 0;
+  if (welcomePending) { welcomePending = false; if (cue('welcome')) await sleep(1300); }
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;font:700 6rem Fredoka,system-ui;text-shadow:0 0 30px #a0f,0 6px 0 #000a';
+  document.body.append(d);
+  cue('getready');
+  for (const n of ['3', '2', '1']) { d.textContent = n; await sleep(650); }
+  d.textContent = 'GO!'; cue('go'); await sleep(500);
+  d.remove(); busy = false;
+};
+
+/* --- how many are left, next to the star --- */
+const hudNow = hud;
+hud = () => {
+  hudNow();
+  const sp = special(), goal = $('goal');
+  if (!sp) goal.textContent = `⭐ ${score} / ${G.need}`;
+  else if (timed()) goal.textContent = `⭐ ${score} / ${G.need}  ·  ${sp.icon}`;
+  else goal.textContent = `⭐ ${score}  ·  ${sp.icon} ${G.type == 'nana' ? Math.max(0, G.need - G.got) : left()} left`;
+};
+const showNow = show;
+show = (title, stars, message, button) => showNow(title, stars, special() && title == 'So close!' ? special().how + ' Next try gives you more room.' : message, button);
+
+/* --- fill the whole phone screen --- */
+const fit = document.createElement('style');
+fit.textContent = 'body{justify-content:space-between!important;padding:4px!important;gap:4px!important}';
+document.head.append(fit);
+resize = () => {
+  const height = id => $(id).offsetHeight || 0;
+  const top = (document.querySelector('h1').offsetHeight || 0) + height('hud') + height('panel');
+  const room = document.body.clientHeight || innerHeight, width = document.body.clientWidth || innerWidth;
+  S = Math.floor(Math.max(200, Math.min(width - 8, (room - top - 100) * N / H, 560))); C = S / N;
+  const d = Math.min(2, devicePixelRatio || 1);
+  cv.width = S * d; cv.height = C * H * d; cv.style.width = S + 'px'; cv.style.height = C * H + 'px';
+  g.setTransform(d, 0, 0, d, 0, 0);
+  const tall = Math.max(70, Math.min(150, room - top - C * H - 30));
+  document.querySelectorAll?.('#tools button').forEach(b => b.style.height = tall + 'px');
+};
+addEventListener('resize', resize);
+const toolsNow = tools;
+tools = () => { toolsNow(); resize(); };
+resize();
+/* ========== UPGRADE PACK 9: swap as fast as you like ========== */
+let live = 0, blocked = 0, hits = [], lastTick = 0;
+
+/* blazing speed: 3 matching swaps within 2 seconds */
+const BLAZE_MS = 2000;
+const countHit = () => {
+  const now = Date.now();
+  hits = [...hits.filter(t => now - t < BLAZE_MS), now];
+  if (hits.length >= 3) { hits = []; cue('blazing'); cue('flame'); }
+};
+const makesMatch = (a, b) => {
+  swapCells(a, b);
+  const ok = runs().some(r => r.cells.includes(a) || r.cells.includes(b));
+  swapCells(a, b);
+  return ok;
+};
+
+/* nothing can be swapped while a special or a rainbow is going off */
+const clearLive = clear;
+clear = async (set, spawns, combo, slow, from) => {
+  const special = slow || [...set].some(i => at(i) && at(i).s > 0);
+  if (special) blocked++;
+  try { return await clearLive(set, spawns, combo, slow, from); }
+  finally { if (special) blocked--; }
+};
+const resolveLive = resolve;
+resolve = async moved => {
+  do { await resolveLive(moved); moved = []; } while (runs().length);
+  lastHit = 0; // replaces the old blazing speed rule
+};
+
+/* a swap made while other gems are still breaking or falling */
+function liveSwap(a, b, tries = 0) {
+  if (!live || !busy || blocked || (!timed() && moves <= 0) || (timed() && G.time <= 0)) return;
+  const ready = i => {
+    const e = at(i);
+    if (!e || e.dying || Math.abs(e.y - (i / 8 | 0)) > .05) return false;
+    for (let j = i + 8; j < TOT; j += 8) if (!at(j) || at(j).dying) return false;
+    return true;
+  };
+  if (!ready(a) || !ready(b)) { if (tries < 30) setTimeout(() => liveSwap(a, b, tries + 1), 30); return; }
+  if (locked(at(a)) || locked(at(b))) return;
+  if (!makesMatch(a, b)) { cue('badmove'); return; }
+  swapCells(a, b); cue('swap'); countHit();
+  if (!timed()) moves--;
+  hud();
+}
+const moveLive = move;
+move = async (a, b) => {
+  if (busy) return;
+  const x = at(a), y = at(b), special = x.s == 4 || y.s == 4 || (x.s && y.s);
+  if (!locked(x) && !locked(y) && (special || makesMatch(a, b))) countHit();
+  if (!special) live++;
+  try { await moveLive(a, b); }
+  finally { if (!special) live--; }
+};
+
+let grab = null;
+cv.addEventListener('pointerdown', e => { grab = live && busy ? cell(e) : null; });
+cv.addEventListener('pointerup', e => {
+  queued = null;
+  if (!grab) return;
+  const p = cell(e), dx = p.x - grab.x, dy = p.y - grab.y, from = grab.i;
+  grab = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < C * .4) return;
+  const to = from + (Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 8 * Math.sign(dy));
+  if (to >= 0 && to < TOT && next(from, to)) liveSwap(from, to);
+});
+
+/* the clock keeps running while you chain matches */
+const frameLive = frame;
+frame = ms => {
+  const dt = Math.min(.05, (ms - lastTick) / 1000); lastTick = ms;
+  frameLive(ms);
+  if (timed() && busy && live && !blocked && G.time > 0) { G.time = Math.max(0, G.time - dt); $('mv').textContent = Math.ceil(G.time); }
+};
+/* --- smooth lightning that stays on its own line --- */
+let beamCount = 0;
+bolt = (x, y, x2, y2, col = '#1fb8ff', size) => {
+  if (col.startsWith('hsl')) return boltNow(x, y, x2, y2, col, size);
+  if (beamCount++ % 3) return;
+  const SPEED = 1; // lower is calmer, higher is faster
+  const len = Math.hypot(x2 - x, y2 - y) || 1, nx = (y - y2) / len, ny = (x2 - x) / len;
+  const t = performance.now() / 1000 * SPEED;
+  const strand = (phase, sway, width, color) => {
+    g.beginPath(); g.moveTo(x, y);
+    for (let k = 1; k <= 32; k++) {
+      const o = C * sway * (Math.sin(k * .9 + t * 5 + phase) * .65 + Math.sin(k * 2.1 - t * 7 + phase) * .35);
+      g.lineTo(x + (x2 - x) * k / 32 + nx * o, y + (y2 - y) * k / 32 + ny * o);
+    }
+    g.strokeStyle = color; g.lineWidth = width; g.stroke();
+  };
+  g.save(); g.lineCap = g.lineJoin = 'round';
+  strand(0, 0, C * .9, 'rgba(60,190,255,.22)'); // soft highlight on the line
+  strand(0, .22, 11, 'rgba(31,184,255,.55)');
+  strand(0, .22, 4, '#fff');
+  strand(3, .3, 2, '#9fe8ff');
+  g.restore();
+};
+/* ========== UPGRADE PACK 10: combos and chain reactions ========== */
+const LIGHTNING_DELAY = 2000; // 2000 = 2 seconds
+let pending = null, chaining = false;
+const lastSound = {};
+
+/* the same big sound never stacks on top of itself */
+const playCombo = play;
+play = n => {
+  if (chaining && n == 'lightning') return cue('zappath'); // chained lightning strikes at once
+  if (n == 'lightning' || n == 'bomb') {
+    if (Date.now() - (lastSound[n] || 0) < 300) return;
+    lastSound[n] = Date.now();
+  }
+  playCombo(n);
+};
+
+/* which squares a combined special hits; the effects happen in clear() */
+combo = (i, p, q) => {
+  const r = i / 8 | 0, c = i % 8, set = new Set();
+  const bombs = (p == 3) + (q == 3), zap = p < 3 || q < 3;
+  for (let j = 0; j < TOT; j++) {
+    const dr = Math.abs((j / 8 | 0) - r), dc = Math.abs(j % 8 - c);
+    if (bombs == 2 ? dr < 3 && dc < 3 : bombs ? dr < 2 || dc < 2 : !dr || !dc) set.add(j);
+  }
+  pending = { r, c, bombs, zap };
+  return set;
+};
+
+const clearCombo = clear;
+clear = async (set, spawns, combined, slow, from) => {
+  const mix = pending; pending = null;
+  const zaps = slow ? [] : [...set].filter(i => at(i).s == 1 || at(i).s == 2);
+  const zapping = !slow && (zaps.length > 0 || (mix && mix.zap));
+  if (zapping) {
+    blocked++;
+    play('lightning');
+    const strike = (row, n) => texts.push({ beam: 1, row, p: (n + .5) * C, l: LIGHTNING_DELAY / 1000 });
+    for (const i of zaps) at(i).s == 1 ? strike(true, i / 8 | 0) : strike(false, i % 8);
+    if (mix && mix.zap) for (let d = -mix.bombs; d <= mix.bombs; d++) {
+      if (mix.r + d >= 0 && mix.r + d < H) strike(true, mix.r + d);
+      if (mix.c + d >= 0 && mix.c + d < N) strike(false, mix.c + d);
+    }
+    quake(8, LIGHTNING_DELAY);
+    await sleep(LIGHTNING_DELAY);
+    blocked--;
+  }
+  if (mix && mix.bombs) {
+    play('bomb');
+    quake(44, 800);
+    const spots = mix.bombs == 2 ? [[0, 0], [-1, -1], [1, 1], [-1, 1], [1, -1]] : [[0, 0]];
+    for (const [dx, dy] of spots) fx.push({ x: (mix.c + .5 + dx * 1.4) * C, y: (mix.r + .5 + dy * 1.4) * C, born: performance.now(), bits: Array.from({ length: 34 }, () => [Math.random() * 7, Math.random(), Math.random()]) });
+  }
+  chaining = zapping;
+  const rest = clearCombo(set, spawns, combined, slow, from); // the chain reaction starts here
+  chaining = false;
+  return rest;
+};
 </script>
 </body>
 
