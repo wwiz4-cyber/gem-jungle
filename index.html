@@ -2913,7 +2913,7 @@ const SPECIAL = [
   { icon: '🥥', title: 'Coconut Shake', type: 'nana', how: 'Match beside a coconut to crack it open.' },
   { icon: '☄️', title: 'Meteor Strike', type: 'box', how: 'Smash every meteorite by matching beside it.' },
   { icon: '🧊', title: 'Ice Break', type: 'ice', how: 'Match the frozen gems to break the ice.' },
-  { icon: '🧑‍🚀', title: 'Astronaut Rescue', type: 'nana', how: 'Match beside each astronaut to rescue them.' },
+  { icon: '👩🏼‍🚀', title: 'Astronaut Rescue', type: 'nana', how: 'Match beside each astronaut to rescue them.' },
   { icon: '🐵', title: 'Monkey Party', type: 'nana', how: 'Match beside each monkey to join the party.' },
   { icon: '🔒', title: 'Break the Safes', type: 'vault', how: 'Only lightning, bombs and power-ups open the safes.' },
   { icon: '🌴', title: 'Palm Picking', type: 'nana', how: 'Match beside each palm tree to collect it.' },
@@ -5362,6 +5362,16 @@ cardBefore = (sp, name) => {
   return card30(sp, name);
 };
 hud();
+/* --- custom PNG icons --- */
+const MY_ICONS = {
+  '🧑‍🚀': 'images/astro.png',
+  '🦜': 'images/parrot.png'
+};
+for (const [emoji, file] of Object.entries(MY_ICONS)) {
+  const img = new Image();
+  img.src = file;
+  img.onload = () => stamps[emoji] = img;
+}
 </script>
 </body>
 
