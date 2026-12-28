@@ -5363,15 +5363,19 @@ cardBefore = (sp, name) => {
 };
 hud();
 /* --- custom PNG icons --- */
+const BASE = location.protocol === 'file:' ? 'images/' : 'https://github.io';
 const MY_ICONS = {
-  '👩🏼‍🚀': 'images/astro.png',
-  '🦜': 'images/parrot.png'
+  '🧑‍🚀': 'astro.png',
+  '👩‍🚀': 'astro.png',
+  '👩🏼‍🚀': 'astro.png'
 };
 for (const [emoji, file] of Object.entries(MY_ICONS)) {
   const img = new Image();
-  img.src = file;
-  img.onload = () => stamps[emoji] = img;
+  if (location.protocol !== 'file:') img.crossOrigin = 'anonymous';
+  img.src = BASE + file + (location.protocol === 'file:' ? '' : '?v=' + Date.now());
+  img.onload = () => { stamps[emoji] = img; if (typeof draw === 'function') draw(); };
 }
+lv = 25; start(); // <-- TEMPORARY TEST: delete this line when done!
 </script>
 </body>
 
