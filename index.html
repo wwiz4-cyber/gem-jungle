@@ -3630,7 +3630,7 @@ frame = ms => {
   const T = ms / 1000;
   if (!grid.length) return;
   g.save();
-  if (G.kind == 'snow' || theme().name == 'Snowfield') for (const e of grid.flat()) if (e && e.t >= 0 && !e.dying) { const x = (e.x + .5) * C, y = (e.y + .5) * C; for (const [dx, dy, r] of [[-.2, -.32, .07], [-.07, -.37, .09], [.1, -.35, .07], [.22, -.3, .05]]) disc(x + dx * C, y + dy * C, r * C, '#ffffffdd'); }
+  if (G.kind == 'snow' || theme().name == 'Snowfield' && !timed()) for (const e of grid.flat()) if (e && e.t >= 0 && !e.dying) { const x = (e.x + .5) * C, y = (e.y + .5) * C; for (const [dx, dy, r] of [[-.2, -.32, .07], [-.07, -.37, .09], [.1, -.35, .07], [.22, -.3, .05]]) disc(x + dx * C, y + dy * C, r * C, '#ffffffdd'); }
   grid.flat().forEach((e, i) => { if (e && e.ice && !e.dying) { g.save(); g.translate((e.x + .5) * C, (e.y + .5) * C); cover(e, C, T, i); g.restore(); } });
   if (DROP.includes(G.kind)) for (let c = 0; c < N; c++) { const x = (c + .5) * C, y = C * H - C * .12 + Math.sin(T * 5 + c * .5) * 2; shape([[x - C * .2, y - C * .14], [x + C * .2, y - C * .14], [x, y + C * .1]], '#ffe14d', '#5a3200', 2); }
   if (timed() && G.water) {
@@ -3769,7 +3769,7 @@ start = async function () {
   const L = save.level, name = scenery(L), easy = Math.min(save.fails || 0, 3);
   const tier = (L - 1) % 5, stage = (L - 1) / 5 | 0;
   const k = L % 5 == 0 ? KIND[(L / 5 - 1) % 10] : null;
-  const timer = k ? L >= 45 && L % 15 == 0 : L % 3 == 0;
+  const timer = k ? L >= 45 && L % 15 == 0 : L % 5 == 3;
   const old = save.now && save.now.L == L && save.now.G.v == 13 && save.now;
   if (old) { ({ grid, score, moves, G, kinds } = old); for (const e of grid.flat()) { e.dying = 0; e.v = 0; } }
   else {
@@ -3779,7 +3779,7 @@ start = async function () {
     if (timer) {
       moves = 99; G.time = (k ? 180 : Math.max(35, 123 - L)) + easy * 10; G.total = G.time;
       if (!k) G.need = 1200 + stage * 140 + tier * 80;
-      if (L >= (k ? 70 : 21) && (L / 3 | 0) % 2 == 1) G.hazard = Object.keys(HAZARD)[(L / 6 | 0) % 4];
+      if (!k) G.hazard = 'water sand rocks mud lava frost vines webs hail slime bombs mould water lava rocks frost vines webs slime mould'.split(' ')[(L - 3) / 5];
     }
     let tries = 0;
     do {
@@ -3992,8 +3992,8 @@ frame = ms => {
   const kind = G.hazard;
   G.hazard = null; frame14(ms); G.hazard = kind; /* hides the old hazard drawing */
   if (kind && timed()) {
-    if (board14 !== G) { board14 = G; height14 = C * H; }
-    const goal = C * H * (1 - Math.max(0, 1 - G.time / G.total) * (.55 + Math.min(save.level / 300, .3)));
+    if (board14 !== G) { board14 = G; height14 = C * H + 16; }
+    const goal = C * H + 16 - Math.max(0, 1 - G.time / G.total) * (C * H * (.55 + Math.min(save.level / 300, .3)) + 16);
     height14 += (goal - height14) * .03;
     level13 = height14;
     drawHazard(kind, height14, performance.now() / 1000);
@@ -4178,16 +4178,12 @@ cover = (e, w, T, i) => {
 drawHazard = (kind, top, T) => {
   const bottom = C * H;
   if (kind == 'rocks' || bottom - top < 2) return;
-  const [light, dark, edge] = { water: ['#38c6ffaa', '#0a3fa8dd', '#bff3ff'], sand: ['#b98a3cf2', '#4f3208fc', '#e3bd70'], mud: ['#6b5a4cf5', '#14100dfc', '#a5968a'] }[kind];
+  const [light, dark, edge] = { water: ['#38c6ffaa', '#0a3fa8dd', '#bff3ff'], sand: ['#b98a3cf2', '#4f3208fc', '#e3bd70'], mud: ['#46301ff8', '#0a0603fd', '#76583f'] }[kind];
   const speed = kind == 'water' ? 2.5 : .7, wave = x => top + Math.sin(x / 26 + T * speed) * (kind == 'water' ? 5 : 3);
   const f = g.createLinearGradient(0, top, 0, bottom); f.addColorStop(0, light); f.addColorStop(1, dark);
   g.save(); g.beginPath(); g.moveTo(0, bottom);
   for (let x = 0; x <= S + 6; x += 6) g.lineTo(x, wave(x));
   g.lineTo(S, bottom); g.fillStyle = f; g.fill(); g.clip();
-  if (kind != 'water') for (let band = 1; band < 9; band++) {
-    g.strokeStyle = kind == 'sand' ? '#2e1c0455' : ['#00000066', '#8a7a6a44', '#4a2e1a77'][band % 3]; g.lineWidth = C * (kind == 'sand' ? .14 : .24);
-    g.beginPath(); for (let x = 0; x <= S + 8; x += 8) g.lineTo(x, top + band * C * .55 + Math.sin(x / 34 + band * 2 + T * speed) * C * .18); g.stroke();
-  }
   g.restore();
   g.strokeStyle = edge; g.lineWidth = 3; g.beginPath(); for (let x = 0; x <= S + 6; x += 6) g.lineTo(x, wave(x)); g.stroke();
 };
@@ -4203,7 +4199,7 @@ frame = ms => {
   const dt = Math.min(.1, (ms - lastRock) / 1000); lastRock = ms;
   if (G.hazard == 'rocks') {
     level13 = null;
-    if (timed() && !busy && (rockClock += dt) > Math.max(5, 11 - save.level / 15)) {
+    if (timed() && !busy && (rockClock += dt) > Math.max(5, 11 - save.level / 15) / 1.25) {
       rockClock = 0;
       const free = spare();
       if (free.length) { Object.assign(at(free[0]), { t: -2, hp: 1, look: 'boulder' }); burst(free[0], '#aab0c0', 16); quake(10, 250); }
@@ -4868,6 +4864,7 @@ PAINT.coconut = (a, T, i, e) => {
 PAINT.crab0 = PAINT.crab;
 PAINT.crab = (a, T, i, e) => { g.filter = 'hue-rotate(-24deg) saturate(1.6)'; PAINT.crab0(a, T, i, e); g.filter = 'none'; };
 PAINT.pineapple = (a, T, i, e) => {
+  g.translate(0, -a * (e.drop ? .18 : .08));
   for (const [x, y] of e.drop ? [] : e.hp > 51 ? [[-.92, -.35], [.92, -.35], [-.95, .25], [.95, .25], [-.6, .7], [.6, .7]] : [[-.95, .2], [.95, .2], [-.6, .7]])
     leaf(0, a * .7, x * a, (y + Math.sin(T * 2 + i + Math.abs(x) * 3) * .09) * a, a * .24, '#3f8f34', '#0c3a14');
   g.filter = 'saturate(1.55) brightness(1.12)'; stamp('🍍', w0 * .68); g.filter = 'none';
@@ -5081,7 +5078,7 @@ PAINT.monkey = (a, T, i, e) => {
 };
 PAINT.pineapple = (a, T, i, e) => {
   for (const [x, y] of [[-.9, -.35], [.9, -.35], [-.92, .15], [.92, .15]]) leaf(0, a * .55, x * a, (y + Math.sin(T * 2 + i + x) * .08) * a, a * .22, '#4fae3c', '#0c3a14');
-  if (e.drop) for (const x of [-.85, -.45, .45, .85]) leaf(0, a * .8, x * a, a * (.95 - Math.abs(x) * .3), a * .18, '#6cc04a', '#14501c');
+  if (e.drop) for (const [x, y] of [[-.98, .55], [.98, .55], [-.9, .82], [.9, .82], [-.62, 1], [.62, 1], [-.22, 1.06], [.22, 1.06]]) leaf(0, a * .5, x * a, (y + Math.sin(T * 2 + i + x) * .05) * a, a * .22, '#4fae3c', '#0c3a14');
   g.filter = 'saturate(1.55) brightness(1.12)'; stamp('🍍', w0 * .66); g.filter = 'none';
   if (e.drop) return;
   jewel([[-a * .95, a * .28], [a * .95, a * .28], [a * .86, a], [-a * .86, a]], '#e0a458', '#6e3c0e', '#ffe0a8');
@@ -5092,7 +5089,7 @@ const hitsFor = L => L <= 20 ? 1 : L <= 60 ? 2 : 3;
 const crate24 = crate;
 crate = (w, e, T, i) => {
   crate24(w, e, T, i);
-  if (e.cage) stage(w * .46, e, T, i);
+  if (e.cage || e.drop) stage(w * .46, e, T, i);
 };
 const card24 = cardBefore;
 cardBefore = (sp, name) => {
@@ -5114,21 +5111,35 @@ cardBefore = (sp, name) => {
 /* --- damage stages, specials, rebuilding walls, always a first move --- */
 function stage(a, e, T, i) {
   const hp = Math.min(e.hp, 53), crack = pts => { for (const [col, wide] of [['#2a1002', 3], ['#ffd9a0', 1]]) lines(pts.slice(1).map((q, n) => [pts[n][0] * a, pts[n][1] * a, q[0] * a, q[1] * a]), col, wide); };
-  if (hp < 51) return;
   g.save(); g.lineCap = g.lineJoin = 'round';
-  if (e.cage == 'turtle' && hp == 52) crack([[0, -.85], [-.12, -.62], [.08, -.48], [-.02, -.3]]);
-  if (e.cage == 'octopus' && hp <= 52) crack([[-.55, .25], [-.38, .45], [-.52, .65], [-.36, .9]]);
-  if (e.cage == 'starfish') {
-    const top = [.55, .2, -.25][hp - 51], f = g.createLinearGradient(0, a * top, 0, a); f.addColorStop(0, '#f8dc9c'); f.addColorStop(1, '#a8702a');
-    g.fillStyle = f; g.beginPath(); g.moveTo(-a, a); g.quadraticCurveTo(-a * .5, a * (top - .25), 0, a * top); g.quadraticCurveTo(a * .55, a * (top - .1), a, a); g.fill();
-    for (let k = 0; k < 9; k++) disc(((k * 37 % 11) / 11 - .5) * a * 1.5, a * (.72 + (k * 7 % 4) * .06), a * .025, '#fff0c0');
+  const split = pts => jewel(pts.map(q => [q[0] * a, q[1] * a]), '#2a0c02', '#120500', '#ffc08a');
+  if (e.cage == 'octopus' && hp <= 52) split([[-.8, .24], [-.42, .34], [-.3, .28], [0, .42], [-.28, .42], [-.42, .5], [-.56, .38], [-.82, .34]]);
+  /* sand and mud slide away smoothly, even after the last hit */
+  const mud = e.cage == 'oyster' || e.drop == 'oyster';
+  if (mud || e.cage == 'starfish' || e.drop == 'starfish') {
+    const target = e.drop ? 1.05 : mud ? [1.05, .25, -.4][hp - 51] ?? 1.05 : [.4, -.05, -.45][hp - 51] ?? 1.05;
+    e.sand = e.sand === undefined ? target : e.sand + (target - e.sand) * .07;
+    const top = e.sand;
+    if (top < 1) {
+      const f = g.createLinearGradient(0, a * top, 0, a); f.addColorStop(0, mud ? '#8a5a30' : '#f8dc9c'); f.addColorStop(1, mud ? '#3a200c' : '#a8702a');
+      g.fillStyle = f; g.beginPath(); g.moveTo(-a, a); g.lineTo(-a, a * (top + .14)); g.bezierCurveTo(-a * .5, a * (top - .12), -a * .15, a * (top + .14), a * .2, a * top); g.quadraticCurveTo(a * .65, a * (top - .12), a, a * (top + .12)); g.lineTo(a, a); g.fill();
+      curve(-a * .75, a * (top + .2), -a * .3, a * (top + .04), a * .1, a * (top + .14), mud ? '#c8945a88' : '#fff0c0aa', 2);
+      for (let k = 0; k < 16; k++) { const y = top + .2 + (k * 7 % 9) * .09; if (y < .95) disc(((k * 37 % 17) / 17 - .5) * a * 1.8, a * y, a * .03, k % 2 ? (mud ? '#a87444' : '#fff0c0') : (mud ? '#241004' : '#8a5a1c')); }
+    }
   }
-  if (e.cage == 'jelly') for (const x of [[0], [-.45, .45], [-.55, 0, .55]][hp - 51]) {
-    const sway = Math.sin(T * 1.6 + i + x * 5) * .12;
-    curve(x * a, a, (x - .25) * a, a * .2, (x + sway) * a, -a * (.55 - Math.abs(x) * .4), '#2f8f3a', a * .12);
-    for (const [y, d] of [[.55, -1], [.15, 1]]) leaf((x - .1) * a, y * a, (x - .1 + d * .32) * a, (y - .24) * a, a * .1, '#8ae05a', '#1a6a26');
+  /* jellyfish in a clear tub: the lid comes off, then the tub cracks */
+  if (e.cage == 'jelly') {
+    const tub = () => { g.beginPath(); g.moveTo(-a * .84, -a * .62); g.lineTo(a * .84, -a * .62); g.lineTo(a * .68, a * .86); g.quadraticCurveTo(0, a * 1.02, -a * .68, a * .86); g.closePath(); };
+    tub(); g.fillStyle = '#bfeeff33'; g.fill(); g.strokeStyle = '#eafaff'; g.lineWidth = 2; g.stroke();
+    curve(-a * .66, -a * .45, -a * .62, a * .2, -a * .52, a * .7, '#ffffffaa', 3);
+    if (hp >= 53) jewel([[-a * .95, -a * .92], [a * .95, -a * .92], [a * .92, -a * .62], [-a * .92, -a * .62]], '#ffb04a', '#c25a08', '#ffe0a8');
+    else curve(-a * .9, -a * .62, 0, -a * .56, a * .9, -a * .62, '#eafaff', 3);
+    if (hp == 51) {
+      const glass = pts => { g.beginPath(); pts.forEach((q, n) => n ? g.lineTo(q[0] * a, q[1] * a) : g.moveTo(q[0] * a, q[1] * a)); g.closePath(); g.fillStyle = '#bfeeff55'; g.fill(); g.strokeStyle = '#eafaff'; g.lineWidth = 1.5; g.stroke(); };
+      glass([[.06, -.6], [.3, -.6], [.08, -.16]]); glass([[.08, -.16], [.4, .12], [.02, .18]]); glass([[.02, .18], [.22, .56], [-.12, .4]]);
+      glass([[.08, -.16], [-.34, -.02], [.02, .18]]); glass([[.4, .12], [.75, .16], [.36, .3]]);
+    }
   }
-  if (e.cage == 'oyster' && hp >= 53) for (const [x, y, rad] of [[-.5, -.2, .17], [.3, -.35, .13], [.55, .22, .16], [-.2, .35, .12], [0, -.1, .1]]) { ball(x * a, y * a, rad * a, rad * a, '#e8e2d0', '#6a6250'); disc(x * a, y * a, rad * a * .35, '#3a3428'); }
   g.restore();
 }
 PAINT.monkeyFace = true;
@@ -5188,6 +5199,167 @@ cardBefore = (sp, name) => {
     const e = plain[Math.random() * plain.length | 0]; if (e) e.t = rnd(kinds);
   }
   return shown;
+};
+/* --- jellyfish fits its tub; egg cracks join up and rock with the egg --- */
+const jellyArt = PAINT.jelly;
+PAINT.jelly = (a, T, i, e) => { if (e.cage) { g.translate(0, a * .12); g.scale(.68, .68); } jellyArt(a, T, i); };
+PAINT.turtle = (a, T, i, e) => {
+  if (e.drop) return turtle(a, T, i);
+  g.rotate(Math.sin(T * 2.2 + i) * .07);
+  const egg = () => { g.beginPath(); g.moveTo(0, -a * .95); g.bezierCurveTo(a * .5, -a * .95, a * .76, -a * .1, a * .72, a * .3); g.bezierCurveTo(a * .66, a * 1.1, -a * .66, a * 1.1, -a * .72, a * .3); g.bezierCurveTo(-a * .76, -a * .1, -a * .5, -a * .95, 0, -a * .95); };
+  const f = g.createRadialGradient(-a * .25, -a * .4, 2, 0, 0, a * 1.1); f.addColorStop(0, '#fff8e2'); f.addColorStop(1, '#b89a68');
+  egg(); g.fillStyle = f; g.fill(); g.strokeStyle = '#fff3d0'; g.lineWidth = 1.5; g.stroke();
+  for (const [x, y, rad] of [[-.34, -.38, .11], [.3, -.18, .08], [-.4, .45, .09], [.28, .55, .12]]) disc(x * a, y * a, rad * a, '#86c8a0cc');
+  const crack = pts => { for (const [col, wide] of [['#3a1c06', 3.5], ['#e8b878', 1]]) lines(pts.slice(1).map((q, n) => [pts[n][0] * a, pts[n][1] * a, q[0] * a, q[1] * a]), col, wide); };
+  const ring = [[-.64, -.18], [-.45, -.34], [-.24, -.14], [0, -.34], [.22, -.14], [.45, -.34], [.64, -.18]];
+  if (e.hp <= 51) {
+    g.beginPath(); ring.forEach((q, n) => n ? g.lineTo(q[0] * a, q[1] * a) : g.moveTo(q[0] * a, q[1] * a));
+    for (let n = ring.length - 1; n >= 0; n--) g.lineTo(ring[n][0] * a, (ring[n][1] - (n && n < 6 ? .11 : 0)) * a);
+    g.fillStyle = '#2a1404'; g.fill(); crack(ring);
+  } else if (e.hp <= 52) crack(ring.slice(1, 6));
+};
+/* ========== NEW TIMED-LEVEL HAZARDS ========== */
+const STYLES = {
+  lava: ['🌋', 'Lava', 'Lava is rising. Match 4 or more, or use a special, to cool it down.', ['#2a1210', '#1a0a0a']],
+  frost: ['❄️', 'Frost', 'Frost creeps down from the top. Match beside frozen gems to thaw them.', ['#1d4a78', '#153a62']],
+  vines: ['🌿', 'Creeping Vines', 'Vines grow in from the sides. Match beside them to cut them back.', ['#4a3420', '#382716']],
+  hail: ['🧊', 'Hailstones', 'Match beside a hailstone before it melts and freezes its neighbours.', ['#34465a', '#273648']],
+  mould: ['🍄', 'Mould', 'Mould creeps across the gems. Match beside it to clear it.', ['#4a3048', '#382336']],
+  bombs: ['⏳', 'Time Thief', 'Match beside each hourglass before its sand runs out and steals 10 seconds.', ['#2e3228', '#21241c']],
+  webs: ['🕷️', 'Spider Webs', 'Match beside a web to break it and free the gem.', ['#3a2a52', '#2b1e40']],
+  slime: ['🟢', 'Slime', 'The slime spreads. Match beside it to keep it under control.', ['#1f4416', '#17340f']]
+};
+const PLACES = {}, OLD_PLACES = { 24: 'lava', 66: 'lava', 36: 'frost', 72: 'frost', 42: 'vines', 78: 'vines', 48: 'hail', 54: 'webs', 84: 'bombs', 96: 'slime' };
+for (const k in STYLES) HAZARD[k] = [STYLES[k][0], STYLES[k][1], '#0000', '#fff'];
+const oldColours = { water: ['#0f4a66', '#0a374e'], sand: ['#7a5a28', '#634820'], mud: ['#5e3a1e', '#4a2c14'], rocks: ['#44474f', '#33363d'] };
+const tiles0 = tiles;
+let hiddenKind = null;
+tiles = () => { const h = hiddenKind || G && G.hazard; return STYLES[h] ? STYLES[h][3] : oldColours[h] || tiles0(); };
+const FLAGS = ['frost', 'vine', 'web', 'slime', 'hail', 'bomb', 'mould'];
+const flagged = e => e && FLAGS.some(f => e[f] !== undefined);
+const lavaRow = () => G.hazard == 'lava' ? H - Math.floor((G.lava || 0) * H) : H;
+const stuck = i => { const e = at(i); return e && (e.frost !== undefined || e.vine !== undefined || e.web !== undefined || e.slime !== undefined || e.mould !== undefined || (i / 8 | 0) >= lavaRow()); };
+const move30 = move;
+move = async (a, b) => stuck(a) || stuck(b) ? cue('badmove') : move30(a, b);
+const live30 = liveSwap;
+liveSwap = (a, b, n) => { if (!stuck(a) && !stuck(b)) live30(a, b, n); };
+const plainCells = test => grid.flat().map((e, i) => i).filter(i => { const e = at(i); return e && e.t >= 0 && !e.s && !flagged(e) && (!test || test(i, e)); });
+const any = list => list[Math.random() * list.length | 0];
+function hazardStep(dt) {
+  const L = save.level, gap = Math.max(3, 8 - L / 20), kind = G.hazard;
+  if (kind == 'lava') { G.lava = Math.min(.6, (G.lava || 0) + dt * (.006 + L / 9000)); return; }
+  for (const e of grid.flat()) {
+    if (e.bomb !== undefined && (e.bomb -= dt) <= 0) { delete e.bomb; G.time = Math.max(0, G.time - 10); quake(14, 400); cue('badmove'); burst(grid.flat().indexOf(e), '#ffd86a', 30); say('-10 seconds', S / 2, S / 3, 1); }
+    if (e.hail !== undefined && (e.hail -= dt) <= 0) {
+      delete e.hail;
+      const i = grid.flat().indexOf(e);
+      burst(i, '#e8f8ff', 26);
+      for (const j of [i, ...nextTo(i)]) if (at(j).t >= 0 && !flagged(at(j))) at(j).frost = 1;
+    }
+  }
+  if ((G.wait = (G.wait || 0) + dt) < gap) return;
+  G.wait = 0;
+  if (grid.flat().filter(flagged).length >= 18) return;
+  const spread = (flag, fallback) => {
+    const near = plainCells(i => nextTo(i).some(j => at(j)[flag] !== undefined));
+    const i = any(near.length && Math.random() < .75 ? near : fallback);
+    if (i !== undefined) at(i)[flag] = 1;
+  };
+  if (kind == 'frost') { const open = plainCells(); if (open.length) { const top = Math.min(...open.map(i => i / 8 | 0)); open.filter(i => (i / 8 | 0) == top).sort(() => Math.random() - .5).slice(0, 3).forEach(i => at(i).frost = 1); } }
+  else if (kind == 'vines') spread('vine', plainCells(i => i % 8 == 0 || i % 8 == 7));
+  else if (kind == 'slime') spread('slime', plainCells(i => i >= 16));
+  else if (kind == 'mould') spread('mould', plainCells(i => i >= 16));
+  else if (kind == 'bombs' && ((G.skip = !G.skip) || grid.flat().filter(e => e.bomb !== undefined).length >= 3)) return;
+  else { const i = any(plainCells(i => i >= 8)); if (i !== undefined) at(i)[kind == 'webs' ? 'web' : kind == 'bombs' ? 'bomb' : 'hail'] = kind == 'bombs' ? (at(i).full = Math.max(15, 24 - L / 12)) : kind == 'hail' ? 12 : 1; }
+}
+const clear30 = clear;
+clear = (set, ...rest) => {
+  if (G.hazard == 'lava' && (set.size >= 4 || heavyPower >= 0)) G.lava = Math.max(0, (G.lava || 0) - .08);
+  grid.flat().forEach((e, i) => { if (flagged(e) && (set.has(i) || nextTo(i).some(j => set.has(j)))) for (const f of FLAGS) delete e[f]; });
+  return clear30(set, ...rest);
+};
+function hazardArt(e, T) {
+  const a = C * .46, grow = e.grow = Math.min(1, (e.grow || 0) + .05), k = e.x * 3 + e.y;
+  g.scale(grow, grow);
+  if (e.frost !== undefined) { jewel(square(a * .98), '#e6f8ffaa', '#4aa8e888', '#ffffff'); for (let n = 0; n < 3; n++) { const q = n * 1.05; lines([[Math.cos(q) * a * .6, Math.sin(q) * a * .6, -Math.cos(q) * a * .6, -Math.sin(q) * a * .6]], '#ffffffcc', 1.5); } }
+  if (e.vine !== undefined) {
+    const stem = (y0, bend, y1) => {
+      for (const [col, wide, up] of [['#08200a', .25, 0], ['#3a6a1a', .18, 0], ['#6fa82e', .09, -.025], ['#d8ff9a', .025, -.055]]) curve(-a * .96, (y0 + up) * a, 0, (bend + up) * a, a * .96, (y1 + up) * a, col, a * wide);
+      for (const t of [.22, .5, .78]) { const u = 1 - t, x = (-u * u + t * t) * a * .96, y = (u * u * y0 + 2 * u * t * bend + t * t * y1) * a; jewel([[x - a * .06, y], [x, y - a * .2], [x + a * .06, y]], '#c8f07a', '#2a5a10', '#e8ffc0'); }
+    };
+    stem(-.62, .1, -.2); stem(.1, .98, .3); stem(.72, -.4, -.64);
+    for (const [x, y, q] of [[-.6, -.45, -2.3], [.48, -.34, -.8], [-.3, .5, 2.1], [.6, .36, .6], [.05, .02, -1.7]]) {
+      const w = q + Math.sin(T * 1.8 + k + x * 5) * .08, len = a * .52, c = Math.cos(w), d = Math.sin(w), tip = [x * a + c * len, y * a + d * len];
+      for (const [s, col, dark] of [[1, '#b4f45a', '#3c9422'], [-1, '#54b82c', '#0e4a12']]) jewel([[x * a, y * a], [x * a + c * len * .35 - d * len * .34 * s, y * a + d * len * .35 + c * len * .34 * s], [x * a + c * len * .72 - d * len * .22 * s, y * a + d * len * .72 + c * len * .22 * s], tip], col, dark, '#e8ffb0');
+    }
+    for (const [x, y] of [[-.05, -.62], [.3, .62]]) { orbJewel(x * a, y * a, a * .13, a * .13, '#ff9ad0', '#b01a68'); disc(x * a, y * a, a * .035, '#fff2a0'); }
+  }
+  if (e.web !== undefined) { const pt = (n, r) => [Math.cos(n * .785) * a * r, Math.sin(n * .785) * a * r]; for (let n = 0; n < 8; n++) { lines([[0, 0, ...pt(n, 1.05)]], '#f8f4ff', 2.4); for (const r of [.35, .65, .95]) lines([[...pt(n, r), ...pt(n + 1, r)]], '#f4f0ffee', 1.8); } const y = Math.sin(T * 2 + k) * a * .08; for (const s of [-1, 1]) for (const d of [-.2, 0, .2]) curve(a * .35, y, a * (.35 + s * .22), y + d * a - a * .08, a * (.35 + s * .32), y + d * a * 1.5, '#14081e', 1.8); ball(a * .35, y, a * .17, a * .19, '#7a4a9a', '#12041c'); for (const x of [.29, .41]) disc(a * x, y + a * .04, a * .035, '#ff4a5a'); }
+  if (e.slime !== undefined) {
+    const edge = () => { g.beginPath(); for (let n = 0; n <= 32; n++) { const q = n / 32 * 6.2832, c = Math.cos(q), d = Math.sin(q), rad = a * (.97 + Math.sin(q * 6 + T * 2 + k) * .035); g.lineTo(Math.sign(c) * Math.abs(c) ** .55 * rad, Math.sign(d) * Math.abs(d) ** .55 * rad); } g.closePath(); };
+    const f = g.createRadialGradient(-a * .25, -a * .3, a * .1, 0, 0, a * 1.25); f.addColorStop(0, '#d8ff7a55'); f.addColorStop(.55, '#6fd81a99'); f.addColorStop(1, '#1c6a08ee');
+    edge(); g.fillStyle = f; g.fill(); g.strokeStyle = '#c8ff6a'; g.lineWidth = 2; g.stroke();
+    curve(-a * .7, -a * .2, -a * .72, -a * .74, -a * .15, -a * .74, '#ffffffdd', a * .11); disc(a * .08, -a * .72, a * .07, '#ffffffcc');
+    for (const [x, y, rad] of [[.45, .38, .17], [-.42, .5, .11], [.5, -.38, .08]]) { ball(x * a, y * a, rad * a, rad * a, '#efffb0cc', '#4ab01088'); disc((x - rad * .3) * a, (y - rad * .35) * a, rad * a * .25, '#fff'); }
+    const drop = (T * .5 + k * .3) % 1; ball(a * .15, a * (.6 + drop * .3), a * .09, a * .13, '#d8ff8a', '#3a9a14');
+  }
+  if (e.mould !== undefined) {
+    for (const [x, y, rad] of [[-.62, -.55, .36], [-.3, -.72, .24], [-.75, -.15, .24], [.6, .55, .42], [.25, .72, .28], [.76, .15, .24], [-.6, .62, .26], [.62, -.64, .2], [.02, .08, .17]]) {
+      const puff = 1 + Math.sin(T * 1.7 + x * 7 + y * 5 + k) * .09, R = rad * a * puff;
+      for (let n = 0; n < 6; n++) { const q = n * 1.05 + x * 3; orbJewel(x * a + Math.cos(q) * R * .62, y * a + Math.sin(q) * R * .62, R * .46, R * .46, '#a8e8c0', '#1e6a58'); }
+      orbJewel(x * a, y * a, R * .72, R * .72, '#e0ffd0', '#4a9a5a'); disc(x * a - R * .22, y * a - R * .26, R * .15, '#ffffffdd');
+      const t = (T * .35 + x + y * 2) % 1; if (rad > .22) ball((x + .08) * a, (y - t * .25) * a, a * .06 * (1 - t), a * .06 * (1 - t), '#ffffff', '#c8ffe088');
+    }
+  }
+  if (e.hail !== undefined) {
+    const size = 1 - Math.max(0, Math.min(12, e.hail)) / 12, R = a * (.24 + .72 * size) * (e.hail < 1.5 ? 1 + Math.sin(T * 24) * .06 : 1), pt = (n, m) => [Math.cos(n * 1.0472 - 1.57) * R * m, Math.sin(n * 1.0472 - 1.57) * R * m];
+    ball(0, 0, a, a, '#bfeaff66', '#bfeaff00');
+    for (let n = 0; n < 6; n++) jewel([pt(n, 1), pt(n + 1, 1), pt(n + 1, .52), pt(n, .52)], ['#f4fdff', '#c8ecff', '#8ac8f4', '#5aa0e0', '#7ab8ee', '#d8f4ff'][n], ['#9ad0f8', '#6ab0e8', '#3a7ac8', '#2a5aa8', '#3a72c0', '#8cc4f0'][n], '#ffffff');
+    jewel([0, 1, 2, 3, 4, 5].map(n => pt(n, .52)), '#ffffff', '#8ed0ff', '#ffffff'); sparkle(-R * .25, -R * .3, a * .3, T * 3 + k);
+  }
+  if (e.bomb !== undefined) {
+    const left = Math.max(0, Math.min(1, e.bomb / (e.full || 20))), hot = e.bomb < 5 && Math.sin(T * 14) > 0;
+    if (hot) ball(0, 0, a * .85, a * .85, '#ff5a4acc', '#ff000000'); g.scale(.72, .72); g.rotate(e.bomb < 5 ? Math.sin(T * 22) * .09 : 0);
+    ball(0, 0, a * .95, a * 1.05, '#1a0830cc', '#1a083000');
+    for (const s of [-1, 1]) {
+      const bulb = [[-a * .1, 0], [-a * .52, s * a * .28], [-a * .52, s * a * .62], [a * .52, s * a * .62], [a * .52, s * a * .28], [a * .1, 0]];
+      jewel(bulb, '#d8f6ffee', '#4a9ad0cc', '#ffffff');
+      const h = s < 0 ? .5 * left : .5 * (1 - left), base = s < 0 ? 0 : .6;
+      if (h > .03) jewel([[-a * (s < 0 ? .1 : .4), s * a * base], [-a * .4, s * a * (s < 0 ? h : base - h * .8)], [a * .4, s * a * (s < 0 ? h : base - h * .8)], [a * (s < 0 ? .1 : .4), s * a * base]], '#ffd23a', '#d86a00', '#fff2a0');
+      curve(-a * .38, s * a * .26, -a * .44, s * a * .42, -a * .34, s * a * .54, '#ffffffcc', 2);
+    }
+    lines([[0, 0, 0, a * .5]], '#ffd23a', 2); sparkle(a * .3, -a * .4, a * .16, T * 3 + k);
+    for (const s of [-1, 1]) jewel([[-a * .68, s * a * .6], [a * .68, s * a * .6], [a * .6, s * a * .86], [-a * .6, s * a * .86]], '#ffe58a', '#9a6200', '#fff6c0');
+  }
+}
+let last30 = 0;
+const frame30 = frame;
+frame = ms => {
+  const dt = Math.min(.1, (ms - last30) / 1000); last30 = ms;
+  const kind = G && G.hazard;
+  if (!STYLES[kind]) { hiddenKind = oldColours[kind] ? kind : null; frame30(ms); hiddenKind = null; return; }
+  G.hazard = null; hiddenKind = kind; frame30(ms); G.hazard = kind; hiddenKind = null;
+  if (!timed()) return;
+  if (!busy && !ending && G.time > 0) hazardStep(dt);
+  const T = ms / 1000;
+  g.save(); g.lineCap = g.lineJoin = 'round';
+  for (const e of grid.flat()) if (flagged(e)) at2((e.x + .5) * C, (e.y + .5) * C, () => hazardArt(e, T));
+  if (kind == 'lava') {
+    G.shownLava = (G.shownLava || 0) + ((G.lava || 0) - (G.shownLava || 0)) * .05;
+    const top = C * H + 16 - G.shownLava * (C * H + 16), f = g.createLinearGradient(0, top, 0, C * H);
+    f.addColorStop(0, '#c8400cee'); f.addColorStop(.18, '#951004f4'); f.addColorStop(.6, '#5c000cfa'); f.addColorStop(1, '#240006fd');
+    g.fillStyle = f; g.beginPath(); g.moveTo(0, C * H);
+    for (let x = 0; x <= S + 6; x += 6) g.lineTo(x, top + Math.sin(x / 30 + T * 1.4) * 4);
+    g.lineTo(S, C * H); g.fill();
+    g.strokeStyle = '#e8701c'; g.lineWidth = 3; g.beginPath(); for (let x = 0; x <= S + 6; x += 6) g.lineTo(x, top + Math.sin(x / 30 + T * 1.4) * 4); g.stroke();
+  }
+  g.restore();
+};
+const card30 = cardBefore;
+cardBefore = (sp, name) => {
+  const kind = timed() && STYLES[G.hazard] && G.hazard;
+  if (kind) { G.hazard = kind; G.lava = 0; hud(); sp = { ...sp, icon: STYLES[kind][0], title: STYLES[kind][1], how: STYLES[kind][2] }; }
+  return card30(sp, name);
 };
 hud();
 </script>
